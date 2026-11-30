@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.6.4 (2026-11-30)
+
+- Shop: Enter, Space and Z (pad A) now buy or sell, X (pad B) goes back. Enter used to leave the shop, so buying only worked with Z. The hint line reads "OK: BUY   X: BACK".
+
+## 0.6.3 (2026-11-30)
+
+Drift on demand, and a screech you can hear.
+
+- Pendulum flick: steer away from the turn (hold it at least 0.12 s), then snap back into it within 0.3 s, above 60% speed, and the tail swings out. Big on a wet, snowy or dirt road, a small kick on dry asphalt.
+- Feeding a slide (steer into it with the gas on) now really holds the angle, and can grow it up to a big drift but never into a spin by itself. Spins still come from overcooking a corner or a puddle.
+- Tire screech is louder and rougher: a lower whine plus hiss through a fast uneven rattle ("brrrr"), about 7x louder than before.
+
+## 0.6.2 (2026-11-30)
+
+Drifting you can feel, hear and get paid for.
+
+- Lifting off the gas now settles a sliding rear faster (countersteering still catches it quickest).
+- The rear tires smoke as soon as they start to let go; on a wet or dirt road they throw spray too.
+- "DRIFT" blinks over the car while a drift is on.
+- Drift money: a slide held on purpose (over 0.7 s, gas on, no spin, on the road) pays when it ends cleanly, "DRIFT +$40". Worth more in the higher cups. In practice it counts as points.
+- Results show a DRIFT line next to PRIZE and FINES (values now on the same line as their label).
+- One long tire screech that lasts the whole slide, louder and higher with more angle, instead of short chirps.
+
+## 0.6.1 (2026-11-30)
+
+Losing the rear: drifts, aquaplaning and spins.
+
+- Push a long corner past the grip on a loose road (rain, snow, dirt) and the tail steps out. Dry asphalt barely lets go.
+- Countersteer (steer against the nose) to catch it; steer into it with the gas on to hold a drift. A drift costs speed.
+- Too much angle for too long and the car spins ("SPIN!"), dropping to 40% speed.
+- Puddles hit fast now make the tires float: the tail kicks out and lateral grip drops for a moment. Rain tires bite through, slicks float the most.
+- New car sprites for the slide: rear three-quarter views at about 15 and 30 degrees, mirrored for both sides.
+- The normal car's tire bottoms are rounded.
+
+## 0.6.0 (2026-11-30)
+
+Gameplay balance carried back from the FM-1 port.
+
+- Overtaking is fair now: a car never swerves into one that is beside it, so a pass you started can always be finished.
+- Rivals only block from further ahead (2.2 to 8 segments) and do it as one quick, clear move instead of a late cut-in.
+- Touching a car that is beside you is a side bump (small nudge, no damage, no stop) instead of a rear-end crash.
+- Police: the cop only takes your lane when it is well ahead of you, a rear-end only counts nose to tail, and it keeps clear of cars beside it (unless it is ramming you).
+- +1 nitro charge every lap (up to what the car holds), shown as "LAP n +NITRO".
+- The bird crossing the jump path is gone.
+- Fines outside career mode now read "BUSTED! PRACTICE" (the small font has no parentheses, it showed "?").
+
 ## 0.5.9 (2026-11-18)
 - Full screen: only the game screen in its frame (plus the touch pad on phones), rendered at a bigger scale so the dots stay crisp. Toggle with the Full screen button, V, a double-click on the screen, the gamepad View button or SCREEN in the game menu; Auto goes full screen on the first key press or tap. If the browser refuses (no recent tap / key), the menu asks for a tap.
 - Main menu scrolls (5 rows visible) to fit the new items.

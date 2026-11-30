@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<title>TopBitRacer v0.5.9</title>
+<title>TopBitRacer v0.6.4</title>
 <meta name="description" content="TopBitRacer: a 1-bit pseudo-3D racer for a 128x64 OLED. Tune your car, race, outrun the police.">
 <style>
   /* 1-bit page chrome: pure white on black, dithered frames, square controls */
@@ -83,7 +83,7 @@
 <body>
 <header class="top">
   <canvas id="logo" aria-label="TopBitRacer"></canvas>
-  <div class="pills"><span class="pill" id="ver">v0.5.9</span><button class="btn" id="aboutBtn">About</button></div>
+  <div class="pills"><span class="pill" id="ver">v0.6.4</span><button class="btn" id="aboutBtn">About</button></div>
 </header>
 <div id="stage">
 <div class="bezel"><div class="inner">
@@ -122,7 +122,7 @@
 </section>
 <footer id="foot">MIT LICENSE</footer>
 <dialog id="about">
-  <h2>TopBitRacer <span id="aboutVer">v0.5.9</span></h2>
+  <h2>TopBitRacer <span id="aboutVer">v0.6.4</span></h2>
   <p>A 1-bit pseudo-3D racer made for a 128x64 SSD1306 OLED: tune your car in the garage, race three cups, outrun the police.</p>
   <div id="aboutCredit"></div>
   <p><kbd>W</kbd> <kbd>S</kbd> gas / brake, <kbd>&larr;</kbd> <kbd>&rarr;</kbd> steer, <kbd>E</kbd> nitro, <kbd>R</kbd> <kbd>F</kbd> shift (manual gears), <kbd>Enter</kbd> start / pause, <kbd>M</kbd> music on / off. Gamepad: RT gas, LT brake, A nitro, RB / LB shift.</p>
@@ -619,6 +619,29 @@ class BitChip {
     g.gain.value = 0;
     o1.start(); o2.start();
     this.engine = { o1, o2, f, g };
+    // tire screech (v0.6.2): always running, silent until a slide. A thin pulse whine with a nervous vibrato
+    // plus band-passed hiss, so it stretches for as long as the drift lasts instead of chirping
+    const so = ctx.createOscillator(), lfo = ctx.createOscillator(), lfoG = ctx.createGain(), sf = ctx.createBiquadFilter();
+    const sn = ctx.createBufferSource(), nf = ctx.createBiquadFilter(), ng = ctx.createGain(), sg = ctx.createGain();
+    const am = ctx.createGain(), amL = ctx.createOscillator(), amD = ctx.createGain();
+    so.setPeriodicWave(this.waves[0.25]); so.frequency.value = 950;
+    lfo.type = 'triangle'; lfo.frequency.value = 23; lfoG.gain.value = 110; lfo.connect(lfoG); lfoG.connect(so.frequency);
+    sf.type = 'lowpass'; sf.frequency.value = 2600; sf.Q.value = 2;
+    sn.buffer = this.noiseLong; sn.loop = true; nf.type = 'bandpass'; nf.frequency.value = 2200; nf.Q.value = 1.4; ng.gain.value = 0.9;
+    am.gain.value = 0.55; amL.type = 'square'; amL.frequency.value = 34; amD.gain.value = 0.45; amL.connect(amD); amD.connect(am.gain);   // the brrrr
+    so.connect(sf); sf.connect(am); sn.connect(nf); nf.connect(ng); ng.connect(am); am.connect(sg); sg.connect(this.sfxBus);
+    sg.gain.value = 0; so.start(); lfo.start(); sn.start(); amL.start();
+    this.screech = { so, lfo, sf, sg, amL };
+  }
+  // k 0..1 how hard the tires are sliding, pitch ~1 (higher with more angle)
+  screechSet(k, pitch = 1) {
+    const s = this.screech; if (!s) return;
+    const t = this.now;
+    s.so.frequency.setTargetAtTime(880 * pitch + Math.random() * 50, t, 0.04);
+    s.lfo.frequency.setTargetAtTime(18 + Math.random() * 12, t, 0.1);
+    s.amL.frequency.setTargetAtTime(30 + Math.random() * 10, t, 0.08);           // rough, uneven rattle
+    s.sf.frequency.setTargetAtTime(2200 * pitch, t, 0.05);
+    s.sg.gain.setTargetAtTime(this.sfxOn ? 0.2 * k : 0, t, k > 0 ? 0.03 : 0.08);
   }
   engineSet(rpm, load, nitro) {
     const e = this.engine; if (!e) return;
@@ -635,6 +658,8 @@ class BitChip {
     e.g.gain.setTargetAtTime(0, t, 0.05);
     e.o1.stop(t + 0.3); e.o2.stop(t + 0.3);
     this.engine = null;
+    const s = this.screech;
+    if (s) { s.sg.gain.setTargetAtTime(0, t, 0.05); s.so.stop(t + 0.3); s.lfo.stop(t + 0.3); s.amL.stop(t + 0.3); this.screech = null; }
   }
 }
 
@@ -936,7 +961,7 @@ const CAR_PLAYER_ROWS = [
   '#TTTT#..##..........##..#TTTT#',
   '#TTTT#..................#TTTT#',
   '#TTTT#..................#TTTT#',
-  '######                  ######'
+  ' ####                    #### '
 ];
 // half way nosed up off a jump ramp: the rear tilts away and the hood starts to show over the roof
 const CAR_PITCH_ROWS = [
@@ -961,6 +986,47 @@ const CAR_PITCH_ROWS = [
 ];
 // nosed up off a ramp: the roof becomes the front with headlights, a wide windshield line with mirrors,
 // the pillars open out to a squashed rear (smaller tail lights and wheels)
+// tail stepping out (v0.6.1): nose turned right, rear three-quarter view (drawn by Marcelo in the Drift Sprite Editor).
+// YAW1 ~15 deg (34 px), YAW2 ~30 deg (38 px, far front wheel showing). Mirrored for nose left.
+// The spaces in the side window are see-through on purpose (reads as glass).
+const CAR_YAW1_ROWS = [
+  '          ###############         ',
+  '         #.......... .#  ##       ',
+  '        #..........  ..#   ##     ',
+  '       #..........  ...#     #    ',
+  ' ##############################   ',
+  '#........................#######  ',
+  '#.LLLL.############.LLLL.######## ',
+  '#.LLLL....BBBBBB....LLLL.##.....##',
+  '#.LLLL.############.LLLL.#########',
+  '#........................##  ###T#',
+  '##########################    ##T#',
+  ' ######################### ## ##T#',
+  '#TTT#..##........##..#TTT#  #  #T#',
+  '#TTT#..##........##..#TTT#  #  #T#',
+  '#TTT#................#TTT#  #   # ',
+  ' ####                ##### ##     '
+];
+const CAR_YAW2_ROWS = [
+  '         #################            ',
+  '        #........ .  #  ####          ',
+  '       #........  ..#    #  #         ',
+  '      #........  ...#     #  #        ',
+  ' ##########################   #       ',
+  '#.....................#############   ',
+  '#.LLLL.#########.LLLL.#############   ',
+  '#.LLLL..BBBBBB...LLLL.##.....###TT##  ',
+  '#.LLLL.#########.LLLL.#######   TT #  ',
+  '#.....................##  #####TT #   ',
+  '#######################    ####TT ##  ',
+  '####################### #  ####TT #   ',
+  '#TTTT#.##.....##...#TTT# # ##### #    ',
+  '#TTTT#.##.....##...#TTT# # #          ',
+  '#TTTT#.............#TTT# #            ',
+  ' ####               #####             '
+];
+const YAW_SPR_DX = [0, 3, 5];      // nose right: nudge the sprite right so the rear face only slides out a little
+const YAW_FACE_DX = [0, -1, -3];   // where the rear face (exhaust) ends up vs the car's usual spot
 const CAR_TOP_ROWS = [
   '        ##############        ',
   '       #.##........##.#       ',
@@ -1075,9 +1141,15 @@ function buildCar(rows, opt) {
 }
 const _carCache = {};
 // look: { ride, wing, tire } from the garage setup
-function playerCar(steer, lights, phase, frame, broken, look = {}, pitch = false) {
-  const k = [steer, lights, phase, lights === 'nitro' ? frame % 3 : 0, broken ? 1 : 0, look.ride, look.wing, look.tire, pitch | 0].join('_');
+function playerCar(steer, lights, phase, frame, broken, look = {}, pitch = false, yaw = 0) {
+  const k = [steer, lights, phase, lights === 'nitro' ? frame % 3 : 0, broken ? 1 : 0, look.ride, look.wing, look.tire, pitch | 0, yaw].join('_');
   if (_carCache[k]) return _carCache[k];
+  if (yaw) {
+    // sliding: rear three-quarter view (the wing is left off, it would not line up with the turned body)
+    let rows = Math.abs(yaw) === 1 ? CAR_YAW1_ROWS : CAR_YAW2_ROWS;
+    if (yaw < 0) rows = rows.map(r => r.split('').reverse().join(''));
+    return (_carCache[k] = buildCar(rows, { steer: 0, lights, phase, frame, broken, ...look, wing: 0, ride: 1 }));   // ride height only on the straight-on view
+  }
   if (pitch === 2) {
     // nosed up: the wing is seen from above, across the trunk just ahead of the rear deck
     const rows = CAR_TOP_ROWS.slice();
@@ -2103,7 +2175,11 @@ function drawPlayerCar(fb, R) {
   // nose up off the ramp, level again at the top of the jump
   const ak = p.air ? p.air.t / p.air.T : 1;
   const pitch = ak < 0.45 ? 2 : 0;
-  drawSprite(fb, playerCar(st, lights, Math.floor(p.wheel) & 3, R.frame >> 2, p.damage >= 4, p.look, pitch), KX + jx, HEIGHT - jy, 1);
+  const ay = Math.abs(p.yaw || 0), yl = p.air ? 0 : ay > 0.62 ? 2 : ay > 0.25 ? 1 : 0, ys = Math.sign(p.yaw || 0);
+  if (yl) jx = 0;
+  drawSprite(fb, playerCar(yl ? 0 : st, lights, Math.floor(p.wheel) & 3, R.frame >> 2, p.damage >= 4, p.look, yl ? 0 : pitch, yl * ys), KX + jx + YAW_SPR_DX[yl] * ys, HEIGHT - jy, 1);
+  jx += YAW_FACE_DX[yl] * ys;                                   // flames come out of the turned rear face
+  if (p.driftT > 0.25 && !R.demo && ((R.frame >> 3) & 1)) outlinedSmall(KX - (fb.smallWidth('DRIFT') >> 1), HEIGHT - 26 - jy, 'DRIFT');
   if (R.bird) { const b = R.bird; drawSprite(fb, SPR_BIRD[(R.frame >> 2) & 1], b.x, b.y, 1.4); }
   if (p.nitroT > 0) {
     const fl = SPR_FLAME[(R.frame >> 1) & 1];
@@ -2351,8 +2427,8 @@ function updateShop() {
   const S = G.save, n = SHOP_LIST.length;
   if (hit('up')) { G.shopRow = (G.shopRow + n - 1) % n; G.sellArm = -1; chip.sfx('menu'); }
   if (hit('down')) { G.shopRow = (G.shopRow + 1) % n; G.sellArm = -1; chip.sfx('menu'); }
-  if (hit('b') || hit('start')) { setState('career'); return; }
-  if (!(hit('a') || hit('ok'))) return;
+  if (hit('b')) { setState('career'); return; }
+  if (!(confirmHit() || hit('c'))) return;           // Enter, Space, Z or pad A buy (Enter used to leave the shop)
   const k = SHOP_LIST[G.shopRow], part = PARTS[k];
   if (S.owned.includes(k)) {
     if (G.sellArm !== G.shopRow) { G.sellArm = G.shopRow; chip.sfx('menu'); return; }
@@ -2389,15 +2465,15 @@ function drawShop() {
   fb.hline(0, WIDTH - 1, 51, 1);
   fb.drawSmall(2, 53, p.desc);
   let act;
-  if (own) act = G.sellArm === G.shopRow ? 'A AGAIN: SELL ' + fmtMoney(p.price / 2) : 'A: SELL ' + fmtMoney(p.price / 2);
-  else act = S.money >= p.price ? 'A: BUY' : 'NOT ENOUGH CASH';
+  if (own) act = G.sellArm === G.shopRow ? 'OK AGAIN: SELL ' + fmtMoney(p.price / 2) : 'OK: SELL ' + fmtMoney(p.price / 2);
+  else act = S.money >= p.price ? 'OK: BUY   X: BACK' : 'NOT ENOUGH CASH';
   fb.drawSmall(2, 59, act);
 }
 
 // ============================================================================
 // GAME - states, physics, rivals, police, HUD, menus
 // ============================================================================
-const APP_VERSION = '0.5.9';
+const APP_VERSION = '0.6.4';
 const LEVELS = [
   { name: 'EASY',   add: 0.0,   ahead: 0.94,  behind: 1.06, nitro: 0, block: 0 },
   { name: 'NORMAL', add: 0.035, ahead: 0.97,  behind: 1.08, nitro: 1, block: 0.25 },
@@ -2485,6 +2561,7 @@ function newRace(trackIdx, demo) {
   const player = { name: 'YOU', isPlayer: true, z: startZ, x: 0.45, speed: 0, lap: 0, gear: 1, rpm: 0, nitro: st.nitro, nitroT: 0, steer: 0,
                    offroad: false, braking: false, finished: false, finishTime: 0, crashT: 0, segI: -1,
                    vx: 0, slip: 0, slipDir: 0, wheel: 0, damage: 0, wrecked: false, wreckT: 0, respawned: false,
+                   yaw: 0, aquaT: 0, spinT: 0, inPud: false, flickCd: 0, curSide: 0, curHold: 0, prevSide: 0, prevHold: 0, gapT: 9, driftT: 0, driftA: 0, driftGas: true,
                    st, look: st.look, grip: theme.grip * st.tireGrip, draft: false, draftCharge: 0, draftCar: null, draftGrace: 0, slingT: 0,
                    held: false, holdT: 0, scrapeCd: 0 };
   const cars = [];
@@ -2531,6 +2608,19 @@ function placeCars(R) {
 }
 const progress = (R, c) => c.lap * R.T.length + c.z;
 function wrapDz(R, dz) { const L = R.T.length; if (dz < -L / 2) dz += L; else if (dz > L / 2) dz -= L; return dz; }
+// v0.6.0 overtaking balance: no car swerves into one that is beside it (from 1.3 segments behind to 0.9 ahead it
+// keeps half a road unit clear), so you can always finish a pass you started
+const BESIDE_BACK = SEG_LEN * 1.3, BESIDE_FRONT = SEG_LEN * 0.9, SIDE_GAP = 0.5;
+function sideGuard(R, c) {
+  for (const o of R.all) {
+    if (o === c || o.air) continue;
+    const dz = wrapDz(R, o.z - c.z), dx = o.x - c.x;
+    if (dz < -BESIDE_BACK || dz > BESIDE_FRONT || Math.abs(dx) > 0.8) continue;
+    if (dx > 0 && c.xT > o.x - SIDE_GAP) c.xT = Math.min(Math.max(c.x, o.x - SIDE_GAP), c.xT);   // it is on my right
+    if (dx < 0 && c.xT < o.x + SIDE_GAP) c.xT = Math.max(Math.min(c.x, o.x + SIDE_GAP), c.xT);   // on my left
+    if (dx === 0) c.xT = c.x;
+  }
+}
 function moveCar(R, c, d) {
   c.z += d;
   const L = R.T.length;
@@ -2556,8 +2646,13 @@ function onLap(R) {
     R.phase = 'finish'; R.finishT = 0;
     msg(R, 'FINISH', 4, true);
     chip.sfx('lap');
-  } else if (p.lap === R.laps) { msg(R, 'FINAL LAP', 2); chip.sfx('final'); }
-  else if (p.lap > 1) { msg(R, 'LAP ' + p.lap, 1.5); chip.sfx('lap'); }
+  } else {
+    // a nitro charge back every lap (up to what the car holds)
+    const gift = p.lap > 1 && p.nitro < p.st.nitro;
+    if (p.lap > 1) p.nitro = Math.min(p.st.nitro, p.nitro + 1);
+    if (p.lap === R.laps) { msg(R, gift ? 'FINAL LAP +NITRO' : 'FINAL LAP', 2); chip.sfx('final'); }
+    else if (p.lap > 1) { msg(R, 'LAP ' + p.lap + (gift ? ' +NITRO' : ''), 1.5); chip.sfx('lap'); }
+  }
 }
 
 // ---------------- driving ----------------
@@ -2641,11 +2736,7 @@ function takeoff(R, c) {
   if (!c.isPlayer) return;
   for (let i = 0; i < 18; i++) spawnStreak(R, 1.4);
   if (!R.demo) { chip.sfx('jump'); chip.duck(0.15, 0.12); }
-  // now and then a bird crosses the flight path
-  if (Math.random() < 0.35) {
-    const dir = Math.random() < 0.5 ? 1 : -1;
-    R.bird = { x: dir > 0 ? -8 : WIDTH + 8, y: 30 + Math.random() * 14, vx: dir * (WIDTH / 2 + 8) / (c.air.T * 0.55), hit: false };
-  }
+  // (v0.6.0: the bird that crossed the flight path is gone: on the small screen it read as a glitch)
 }
 function landPlayer(R, p) {
   const a = p.air; p.air = null; p.h = 0;
@@ -2706,7 +2797,7 @@ function addDamage(R) {
 function explode(R) {
   const p = R.player, rnd = Math.random;
   R.wrecks = (R.wrecks || 0) + 1; R.calmT = WRECK_TIME + 2;
-  p.wrecked = true; p.wreckT = WRECK_TIME; p.speed = 0; p.nitroT = 0; p.vx = 0; p.slip = 0; p.slingT = 0;
+  p.wrecked = true; p.wreckT = WRECK_TIME; p.speed = 0; p.nitroT = 0; p.vx = 0; p.slip = 0; p.yaw = 0; p.aquaT = 0; p.slingT = 0;
   R.flash = 0.12; R.shakeT = 0.6;
   chip.sfx('explode');
   for (let i = 0; i < 28; i++) spawnFX(R, 'debris', KX + rnd() * 12 - 6, 54, (rnd() * 2 - 1) * 85, -40 - rnd() * 90, 0.7 + rnd() * 0.7);
@@ -2729,7 +2820,7 @@ function chargeFine(R, amount, label) {
   if (G.mode === 'career' && !R.demo) {
     G.save.money -= amount; R.fines += amount; saveGame();
     msg(R, label + ' -' + fmtMoney(amount), 2.4, false);
-  } else msg(R, label + ' (PRACTICE)', 2.4, false);
+  } else msg(R, label + ' PRACTICE', 2.4, false);   // (the small font has no parentheses)
 }
 function startChase(R) {
   const p = R.player;
@@ -2781,10 +2872,11 @@ function updateCop(R, dt) {
     // sit in front at COP_GAP, in your lane; it can't beat its own top speed, so nitro can still cut past it
     target = Math.min(MAX_SPEED * COP_MAX, Math.max(0, p.speed + (COP_GAP - dz) * 2.5)); accel = MAX_SPEED * 1.5;
     // blocks only while you're right behind it; commit to one side and it holds its lane, so you can go around
-    if (Math.abs(p.x - c.x) < 0.35) c.xT = p.x; else c.xT = c.x;
+    // (v0.6.0: it takes your lane only from well ahead, never while it is beside you)
+    if (dz > SEG_LEN * 1.5 && Math.abs(p.x - c.x) < 0.35) c.xT = p.x; else c.xT = c.x;
     lat = 0.5;
     if (p.speed < MAX_SPEED * 0.12) { c.stopT += dt; if (c.stopT > 0.8) { chargeFine(R, copFine(R), 'FINE'); c.state = 'leave'; c.t = 0; } }
-    if (dz > 0 && dz < 160 && Math.abs(c.x - p.x) < HIT_X && p.speed > c.speed) {   // rear-ended the cop: bounce, and now it gets angry
+    if (dz > 55 && dz < 160 && Math.abs(c.x - p.x) < HIT_X && p.speed > c.speed) {   // rear-ended the cop (nose into its tail, not beside it): bounce, and now it gets angry
       p.speed = c.speed * 0.8; moveCar(R, p, -(160 - dz)); R.shakeT = 0.25; chip.sfx('bump');
       c.state = 'ram'; c.t = 0; copSay(R, 'STOP NOW!'); addStars(R, 3, 'HIT A COP');
     }
@@ -2810,6 +2902,7 @@ function updateCop(R, dt) {
     const rdz = wrapDz(R, r.z - c.z);
     if (rdz > 0 && rdz < SEG_LEN * 5 && Math.abs(r.x - c.x) < 0.55 && r.speed < c.speed) { c.xT = Math.max(-0.9, Math.min(0.9, r.x + (r.x > c.x ? -0.62 : 0.62))); break; }
   }
+  if (c.state !== 'ram') sideGuard(R, c);     // keeps clear of a car beside it (ramming you is the angry cop's whole point)
   if (R.T.segs[Math.floor(c.z / SEG_LEN) % R.T.segs.length].rough) target = Math.min(target, MAX_SPEED * 0.42);   // no ramp for the cop
   c.speed += Math.sign(target - c.speed) * Math.min(Math.abs(target - c.speed), accel * dt);
   // the cop car is solid for rivals too
@@ -2845,7 +2938,7 @@ function updatePlayer(R, dt) {
   if (p.wrecked) {
     p.wreckT -= dt; p.speed = 0; p.braking = false; p.draft = false;
     if (rnd() < dt * 9) spawnFX(R, 'smoke', KX + rnd() * 14 - 7, 52, (rnd() * 2 - 1) * 5, -14 - rnd() * 10, 1.1, 1);
-    chip.engineSet(0.05, 0, false);
+    chip.engineSet(0.05, 0, false); chip.screechSet(0);
     if (p.wreckT <= 0) {
       p.wrecked = false; p.damage = 0; p.x = 0; p.vx = 0; p.crashT = 1.6; p.respawned = true; if (OPTS.manual) p.gear = 1;
       chip.sfx('respawn'); msg(R, 'GO!', 0.8);
@@ -2855,7 +2948,7 @@ function updatePlayer(R, dt) {
   // stopped by the police
   if (p.held) {
     p.holdT -= dt; p.speed = 0; p.draft = false; p.braking = true;
-    chip.engineSet(0.08, 0, false);
+    chip.engineSet(0.08, 0, false); chip.screechSet(0);
     if (p.holdT <= 0) { p.held = false; p.x = p.x * 0.5; if (OPTS.manual) p.gear = 1; p.crashT = 1.2; p.respawned = true; chip.sfx('respawn'); msg(R, 'GO!', 0.8); }
     return;
   }
@@ -2864,13 +2957,14 @@ function updatePlayer(R, dt) {
     : { steer: (btn('left') ? -1 : 0) + (btn('right') ? 1 : 0), gas: gasHeld(), brake: brakeHeld(), nitro: hit('c') };
   // ---- airborne (jump ramp): no grip, a touch of air control, the engine revs free ----
   if (p.air) {
+    chip.screechSet(0);
     const a = p.air; a.t += dt;
     const k = Math.min(1, a.t / a.T);
     p.h = 4 * a.H * k * (1 - k);
     R.pitch = 7 * Math.cos(Math.PI * k);                        // nose up, then down: the horizon drops and comes back
     p.steer += (ctl.steer - p.steer) * Math.min(1, dt * 6);
     p.x += (p.steer * 0.35 + p.vx * 0.3) * dt;
-    p.speed -= MAX_SPEED * 0.03 * dt; p.braking = false; p.slip = 0;
+    p.speed -= MAX_SPEED * 0.03 * dt; p.braking = false; p.slip = 0; p.yaw = 0;
     p.rpm = Math.min(1.15, p.rpm + dt * 1.6); p.wheel += p.speed * dt / 300;
     if (!R.demo) chip.engineSet(p.rpm, 0.3, false);
     // speed lines: wind rushing past on the way up, streaks off the bottom of the car
@@ -2899,14 +2993,78 @@ function updatePlayer(R, dt) {
   if (seg.curve) p.slipDir = seg.curve > 0 ? -1 : 1;
   const steerRate = 2.1 * Math.min(1, sp * 1.4 + 0.05);
   const vDes = p.steer * steerRate * (1 - 0.12 * p.slip) - 2 * sp * sp * seg.curve * cf * (1 + 0.18 * p.slip);
-  p.vx += (vDes - p.vx) * Math.min(1, dt * 14 * g * (1 - 0.45 * p.slip));
+  if (p.aquaT > 0) p.aquaT -= dt;
+  p.vx += (vDes - p.vx) * Math.min(1, dt * 14 * g * (1 - 0.45 * p.slip) * (p.aquaT > 0 ? 0.25 : 1));
   if (p.wobT > 0) { p.wobT -= dt; p.vx += Math.sin((1.1 - p.wobT) * 16) * p.wobA * Math.min(1, p.wobT * 1.5) * dt * 7; }   // fishtail after a landing
   p.x += p.vx * dt;
   if (p.slip > 0.3) {
     p.speed -= MAX_SPEED * 0.14 * p.slip * dt;
-    R.squealT -= dt;
-    if (R.squealT <= 0 && !R.demo) { chip.sfx('squeal', 0.9 + rnd() * 0.2); R.squealT = 0.11; }
+
     if (rnd() < dt * 22) for (const sx of [-11, 11]) spawnFX(R, 'smoke', KX + sx, 61, sx * (0.8 + rnd()) + p.slipDir * 12, -6 - rnd() * 10, 0.45, 1);
+  }
+
+  // ---- losing the rear (v0.6.1): push a long corner too hard on a loose road and the tail steps out ----
+  // yaw > 0: nose points right (tail out to the left). Countersteer (steer against the nose) catches it,
+  // steering into it with the gas on holds a drift. Too much angle for too long and the car spins.
+  const loose = seg.dirt ? 1 : R.env.snowRoad ? 0.9 : 0.2 + 0.8 * R.env.cur.wet;   // dry asphalt barely lets go
+  let yT = 0;
+  if (!R.demo && !auto && sp > 0.45 && seg.curve) {
+    const over = demand / Math.max(0.05, limit) - 0.85;                              // how far past the grip you are
+    if (over > 0) yT = Math.sign(seg.curve) * Math.min(1, over * 2.6 * loose + (ctl.gas ? 0.08 : 0));
+  }
+  // pendulum flick (v0.6.3): steer away from the turn, then snap back into it, and the tail swings out.
+  // A drift on demand: hold one side >= 0.12 s, switch to the other within 0.3 s, above 60% speed.
+  // Big on a loose road; on dry asphalt a small kick that fades unless you feed it
+  if (p.flickCd > 0) p.flickCd -= dt;
+  p.gapT += dt;
+  const rs = Math.sign(ctl.steer);
+  if (rs !== p.curSide) {
+    if (p.curSide) { p.prevSide = p.curSide; p.prevHold = p.curHold; p.gapT = 0; }
+    if (rs && rs === -p.prevSide && p.prevHold >= 0.12 && p.gapT <= 0.3 && sp > 0.6 && p.flickCd <= 0 && Math.abs(p.yaw) < 0.3 && !R.demo && !auto) {
+      p.yaw = rs * Math.min(1, 0.32 + 0.5 * Math.min(1, loose * 1.6) * sp);
+      p.flickCd = 0.8;
+    }
+    p.curSide = rs; p.curHold = 0;
+  } else p.curHold += dt;
+  const cs = p.steer * Math.sign(p.yaw);                                             // > 0 feeding it, < 0 countersteering
+  let yRate = 1.4 + 1.2 * g;                                                         // grip pulls it straight again
+  if (Math.abs(yT) > Math.abs(p.yaw) && Math.sign(yT) === Math.sign(p.yaw || yT)) yRate = 2.4 * loose + 0.3;   // stepping out
+  if (!ctl.gas) { yT *= 0.4; yRate += 2.2; }                                         // lifting off settles the rear
+  if (cs < -0.2) { yRate += 4.5 * -cs; yT = 0; }                                    // caught
+  else if (cs > 0.2 && ctl.gas && Math.abs(p.yaw) > 0.2) { if (Math.abs(p.yaw) < 0.75) p.yaw += Math.sign(p.yaw) * cs * (0.25 + 0.6 * loose) * dt; yRate *= 0.3; }   // feeding holds the angle (grows it up to a big drift, never into a spin by itself)
+  p.yaw += (yT - p.yaw) * Math.min(1, dt * yRate);
+  p.yaw = Math.max(-1, Math.min(1, p.yaw));
+  const ay = Math.abs(p.yaw);
+  if (ay > 0.2) {
+    p.x += p.yaw * sp * 0.8 * dt;                                                     // the car goes where the nose points
+    p.speed -= MAX_SPEED * 0.1 * ay * dt;                                             // a drift costs speed
+  }
+  // one long screeech for the whole slide (corner skid or tail out), louder and higher with more angle
+  if (!R.demo) chip.screechSet(Math.min(1, Math.max(ay > 0.12 ? 0.35 + ay * 0.75 : 0, p.slip > 0.3 ? p.slip * 0.8 : 0)), 0.9 + ay * 0.3 - Math.min(0.12, p.driftT * 0.03));
+  if (ay > 0.12) {
+    // the rear tires let go: smoke off both, spray too on a wet or dirt road, blown out away from the nose
+    const ys = Math.sign(p.yaw), yl = ay > 0.62 ? 2 : ay > 0.25 ? 1 : 0, fx = KX + YAW_FACE_DX[yl] * ys, half = [12, 11, 9][yl];
+    const spray = seg.dirt || R.env.cur.wet > 0.35;
+    if (rnd() < dt * 40 * ay) for (const sx of [-half, half]) spawnFX(R, 'smoke', fx + sx, 61, -ys * (8 + rnd() * 14) + sx * 0.4, -5 - rnd() * 10, 0.45 + 0.3 * ay, 1);
+    if (spray && rnd() < dt * 30 * ay) spawnFX(R, 'debris', fx - ys * half, 60, -ys * (20 + rnd() * 30), -30 - rnd() * 35, 0.4);
+  }
+  // drift score: a slide held on purpose (gas on, no spin) for a while pays out when it ends cleanly
+  if (ay > 0.3) { p.driftT += dt; p.driftA += ay * dt; if (!ctl.gas) p.driftGas = false; }
+  else if (ay < 0.15 && p.driftT > 0) {
+    if (p.driftT >= 0.7 && p.driftGas && !p.offroad && R.phase === 'race' && !R.demo) {
+      const tier = G.mode === 'career' && G.cup ? G.cup.tier : 0;
+      const v = Math.max(10, Math.round(p.driftA * 45 / 10) * 10) * (1 + tier);
+      R.driftPts = (R.driftPts || 0) + v;
+      if (G.mode === 'career' && G.cup) { G.save.money += v; msg(R, 'DRIFT +' + fmtMoney(v), 1.4, false); }
+      else msg(R, 'DRIFT +' + v, 1.4, false);
+      chip.sfx('lap');
+    }
+    p.driftT = 0; p.driftA = 0; p.driftGas = true;
+  }
+  if (ay > 0.97 && cs >= -0.2) p.spinT += dt; else p.spinT = Math.max(0, p.spinT - dt * 2);
+  if (p.spinT > 0.7) {                                                               // spun out: a big scrub, back straight
+    p.spinT = 0; p.yaw = 0; p.speed *= 0.4; p.vx = 0; p.driftT = 0; p.driftA = 0; p.driftGas = true; R.shakeT = Math.max(R.shakeT, 0.3);
+    chip.sfx('bump'); msg(R, 'SPIN!', 1.2, false);
   }
 
   // ---- nitro ----
@@ -3038,7 +3196,13 @@ function updatePlayer(R, dt) {
   for (const c of R.cars) {
     if (c.air) continue;                                        // flying over (or under) each other
     const dz = wrapDz(R, c.z - p.z), dx = c.x - p.x;
-    if (Math.abs(dx) < HIT_X && dz > -60 && dz < 150) {
+    const fromSide = (c.pdx === undefined ? 0 : c.pdx) >= HIT_X;
+    if (Math.abs(dx) < HIT_X && dz > -60 && dz < 150 && (fromSide || dz <= 50)) {
+      // side by side (or it came in from the side): a side bump, not a rear-end: no damage, no stop
+      const s = Math.sign(dx || 1);
+      if (fromSide) { R.shakeT = Math.max(R.shakeT, 0.12); chip.sfx('bump'); p.speed *= 0.985; }
+      p.x -= s * 0.05; p.vx *= 0.5; c.x += s * 0.08;
+    } else if (Math.abs(dx) < HIT_X && dz > -60 && dz < 150) {
       if (dz > 0 && p.speed > c.speed) {
         if (p.speed - c.speed > MAX_SPEED * 0.12) addDamage(R);
         p.speed = c.speed * 0.82; moveCar(R, p, -(150 - dz)); c.speed = Math.min(c.maxSpeed * 1.05, c.speed + 400);
@@ -3046,6 +3210,7 @@ function updatePlayer(R, dt) {
       } else if (Math.abs(dz) < 60) { p.x -= Math.sign(dx || 1) * 0.06; p.vx *= 0.5; c.x += Math.sign(dx || 1) * 0.04; }
     }
   }
+  for (const c of R.all) if (c !== p) c.pdx = Math.abs(c.x - p.x);   // (how far beside you each car was: did it come in from the side?)
   const z0 = p.z;
   moveCar(R, p, p.speed * dt);
   // ---- broken road: potholes eat speed (less with high suspension and rough-road tires); the ramp launches you ----
@@ -3076,9 +3241,18 @@ function updatePlayer(R, dt) {
 
   // ---- puddles on a wet road: drag, a twitch of the wheel and a spray of water ----
   const pud = seg.puddle;
-  if (pud && R.env.cur.wet > 0.35 && Math.abs(p.x - pud.x) < pud.w + 0.12 && sp > 0.25 && !p.wrecked) {
+  const inPud = !!(pud && R.env.cur.wet > 0.35 && Math.abs(p.x - pud.x) < pud.w + 0.12 && sp > 0.25 && !p.wrecked && !p.air);
+  if (inPud && !p.inPud && sp > 0.4 && !R.demo && !auto) {
+    // hit it fast and the tires float: the tail kicks out (rain tires bite through, slicks float the most)
+    const tw = (PARTS[G.save.parts.tires] || PARTS.street).grip.wet;
+    const dir = Math.abs(p.steer) > 0.2 ? Math.sign(p.steer) : (rnd() < 0.5 ? -1 : 1);
+    p.yaw = Math.max(-1, Math.min(1, p.yaw + dir * (0.35 + 0.35 * rnd()) * sp * (2.15 - tw) * Math.min(1, R.env.cur.wet * 1.3)));
+    p.aquaT = 0.5 * (2.15 - tw);
+  }
+  p.inPud = inPud;
+  if (inPud) {
     p.speed -= MAX_SPEED * 0.3 * dt;
-    p.vx += (rnd() * 2 - 1) * 5 * sp * dt;
+    p.vx += (rnd() * 2 - 1) * 8 * sp * dt;
     if (rnd() < dt * 30) for (const sx of [-10, 10]) spawnFX(R, 'debris', KX + sx, 58, sx * (2 + rnd() * 3), -40 - rnd() * 40, 0.4);
     R.splashT = (R.splashT || 0) - dt;
     if (R.splashT <= 0 && !R.demo) { chip.sfx('splash'); R.splashT = 0.35; }
@@ -3174,7 +3348,7 @@ function updateRivals(R, dt) {
     // ---- blocking: some drivers defend their line, but not mid-corner ----
     if (!R.demo && !p.finished) {
       c.blockCd -= dt;
-      if (LV.block > 0 && c.blockCd <= 0 && gap > 0.5 && gap < 6 && p.speed > c.speed && Math.abs(curveAhead) < 1.5
+      if (LV.block > 0 && c.blockCd <= 0 && gap > 2.2 && gap < 8 && p.speed > c.speed && Math.abs(curveAhead) < 1.5
           && Math.random() < dt * LV.block * 2 * (0.15 + c.aggr)) { c.blockT = 1.0; c.blockCd = 5 + Math.random() * 4; }
     }
     // look ahead for slower cars, change lane
@@ -3211,8 +3385,9 @@ function updateRivals(R, dt) {
       }
     }
     if (seg.rough) target = Math.min(target, MAX_SPEED * 0.5);
+    if (c.bustT <= 0) sideGuard(R, c);
     if (c.blockT > 0) c.blockT -= dt;
-    const rate = 0.9 * (1 - 0.6 * c.slip);
+    const rate = 0.9 * (1 - 0.6 * c.slip) * (c.blockT > 0 ? 1.8 : 1);   // a block is one clear move
     const mv = Math.max(-dt * rate, Math.min(dt * rate, c.xT - c.x));
     c.x += mv; c.steer = mv / (dt * 0.9 + 1e-6) + (c.slip > 0.3 ? Math.sign(seg.curve) : 0);   // countersteer look while sliding
     c.x = Math.max(-1.6, Math.min(1.6, c.x));
@@ -3313,15 +3488,16 @@ function finishRace(R) {
   const rows = R.all.filter(c => !c.isCop).map(c => ({ name: c.name, isPlayer: !!c.isPlayer, finished: c.isPlayer ? true : c.finished, time: c.finishTime, prog: progress(R, c) }));
   rows.sort((a, b) => (a.finished !== b.finished) ? (a.finished ? -1 : 1) : a.finished ? a.time - b.time : b.prog - a.prog);
   const pos = rows.findIndex(r => r.isPlayer) + 1;
-  const res = { rows, pos, track: R.trackIdx, prize: 0, fines: R.fines, career: G.mode === 'career' && !!G.cup };
+  const res = { rows, pos, track: R.trackIdx, prize: 0, fines: R.fines, drift: R.driftPts || 0, career: G.mode === 'career' && !!G.cup };
   if (res.career) {
     const cup = CUPS[G.cup.tier];
     res.prize = cup.prize[pos - 1];
     G.save.money += res.prize; saveGame();
     rows.forEach((r, i) => { G.cup.pts[r.name] = (G.cup.pts[r.name] || 0) + POINTS[i]; });
     // fines were already paid during the race: count from the bank before the race
-    res.tally = newTally([{ key: 'prize', to: res.prize }, { key: 'fines', to: res.fines, down: true }],
-      G.save.money - res.prize + res.fines, G.save.money);
+    // drift money was paid during the race too: count it from the bank before the race
+    res.tally = newTally([{ key: 'prize', to: res.prize }, { key: 'fines', to: res.fines, down: true }, { key: 'drift', to: res.drift }],
+      G.save.money - res.prize + res.fines - res.drift, G.save.money);
   }
   G.results = res;
   music(pos <= 3 ? 'win' : 'lose');
@@ -3572,7 +3748,7 @@ function update(dt) {
       break;
     case 'race': {
       const R = G.race;
-      if (hit('start') && R.phase !== 'finish' && !(R.resumeT > 0)) { setState('pause'); G.pause = 0; chip.engineSet(0, 0, false); chip.duck(0.1); break; }
+      if (hit('start') && R.phase !== 'finish' && !(R.resumeT > 0)) { setState('pause'); G.pause = 0; chip.engineSet(0, 0, false); chip.screechSet(0); chip.duck(0.1); break; }
       updateRace(R, dt);
       break;
     }
@@ -3718,12 +3894,14 @@ function draw() {
       fb.drawSmall(74, 10, ordinal(res.pos));
       const T = res.tally;
       if (T) {
-        fb.drawSmall(74, 18, 'PRIZE'); if (T.t >= 0 || T.i > 0) fb.drawSmall(74, 24, '+' + fmtMoney(T.shown.prize));
-        fb.drawSmall(74, 31, 'FINES'); if (T.i >= 1) fb.drawSmall(74, 37, T.shown.fines ? '-' + fmtMoney(T.shown.fines) : '$0');
+        const rv = (y, t) => fb.drawSmall(WIDTH - 1 - fb.smallWidth(t), y, t);   // value right-aligned on the label's line
+        fb.drawSmall(74, 19, 'PRIZE'); if (T.t >= 0 || T.i > 0) rv(19, '+' + fmtMoney(T.shown.prize));
+        fb.drawSmall(74, 27, 'FINES'); if (T.i >= 1) rv(27, T.shown.fines ? '-' + fmtMoney(T.shown.fines) : '$0');
+        fb.drawSmall(74, 35, 'DRIFT'); if (T.i >= 2) rv(35, T.shown.drift ? '+' + fmtMoney(T.shown.drift) : '$0');
         fb.hline(72, WIDTH - 1, 43, 1);
         fb.drawSmall(74, 45, 'BANK');
         drawBank(72, 51, WIDTH - 72, '', T);
-      } else fb.drawSmall(74, 20, 'PRACTICE');
+      } else { fb.drawSmall(74, 20, 'PRACTICE'); if (res.drift) { fb.drawSmall(74, 30, 'DRIFT'); fb.drawSmall(74, 36, res.drift + ' PTS'); } }
       if (G.t > 1 && (!T || T.done) && ((G.frame >> 4) & 1)) fb.drawSmall(WIDTH - fb.smallWidth('START') - 1, 58, 'START');
       break;
     }
