@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<title>TopBitRacer v0.6.4</title>
+<title>TopBitRacer v0.6.5</title>
 <meta name="description" content="TopBitRacer: a 1-bit pseudo-3D racer for a 128x64 OLED. Tune your car, race, outrun the police.">
 <style>
   /* 1-bit page chrome: pure white on black, dithered frames, square controls */
@@ -83,7 +83,7 @@
 <body>
 <header class="top">
   <canvas id="logo" aria-label="TopBitRacer"></canvas>
-  <div class="pills"><span class="pill" id="ver">v0.6.4</span><button class="btn" id="aboutBtn">About</button></div>
+  <div class="pills"><span class="pill" id="ver">v0.6.5</span><button class="btn" id="aboutBtn">About</button></div>
 </header>
 <div id="stage">
 <div class="bezel"><div class="inner">
@@ -122,7 +122,7 @@
 </section>
 <footer id="foot">MIT LICENSE</footer>
 <dialog id="about">
-  <h2>TopBitRacer <span id="aboutVer">v0.6.4</span></h2>
+  <h2>TopBitRacer <span id="aboutVer">v0.6.5</span></h2>
   <p>A 1-bit pseudo-3D racer made for a 128x64 SSD1306 OLED: tune your car in the garage, race three cups, outrun the police.</p>
   <div id="aboutCredit"></div>
   <p><kbd>W</kbd> <kbd>S</kbd> gas / brake, <kbd>&larr;</kbd> <kbd>&rarr;</kbd> steer, <kbd>E</kbd> nitro, <kbd>R</kbd> <kbd>F</kbd> shift (manual gears), <kbd>Enter</kbd> start / pause, <kbd>M</kbd> music on / off. Gamepad: RT gas, LT brake, A nitro, RB / LB shift.</p>
@@ -2234,7 +2234,7 @@ const SETUP = {
   wing:  { label: 'WING', opts: ['NONE', 'LIP', 'HIGH'] }
 };
 // Part slots: [key, garage label]
-const SLOTS = [['tires', 'TIRE'], ['engine', 'ENG'], ['nitro', 'NOS'], ['chassis', 'CHAS'], ['brakes', 'BRK'], ['gadget', 'RDR']];
+const SLOTS = [['tires', 'TIRE'], ['engine', 'ENG'], ['nitro', 'NOS'], ['chassis', 'CHAS'], ['brakes', 'BRK'], ['gadget', 'RDR'], ['nav', 'NAV']];
 // Parts catalog. price 0 = stock part (always owned, can't be sold)
 const PARTS = {
   street: { slot: 'tires', name: 'STREET TIRES', short: 'STREET', price: 0, tread: 'street', grip: { dry: 1, wet: 1, snow: 1 }, dirt: 0.85, desc: 'ALL ROUND' },
@@ -2256,9 +2256,11 @@ const PARTS = {
   brk1:   { slot: 'brakes', name: 'SPORT BRAKES', short: 'SPORT', price: 1200, brake: 1.3, bgrip: 0.05, desc: 'BRAKE+ CORNER ENTRY+' },
   brk2:   { slot: 'brakes', name: 'RACE BRAKES', short: 'RACE', price: 2600, brake: 1.6, bgrip: 0.1, desc: 'BRAKE++ CORNER ENTRY++' },
   rdr0:   { slot: 'gadget', name: 'NO RADAR DETECTOR', short: 'NONE', price: 0, radar: false, desc: '' },
-  rdr1:   { slot: 'gadget', name: 'RADAR DETECTOR', short: 'YES', price: 1000, radar: true, desc: 'BEEPS NEAR SPEED TRAPS' }
+  rdr1:   { slot: 'gadget', name: 'RADAR DETECTOR', short: 'YES', price: 1000, radar: true, desc: 'BEEPS NEAR SPEED TRAPS' },
+  nav0:   { slot: 'nav', name: 'NO NAV', short: 'NONE', price: 0, nav: false, desc: '' },
+  nav1:   { slot: 'nav', name: 'NAV PACE NOTES', short: 'YES', price: 1200, nav: true, desc: 'BLINKS THE NEXT CORNER' }
 };
-const DEFAULT_PARTS = { tires: 'street', engine: 'eng0', nitro: 'nos0', chassis: 'chs0', brakes: 'brk0', gadget: 'rdr0' };
+const DEFAULT_PARTS = { tires: 'street', engine: 'eng0', nitro: 'nos0', chassis: 'chs0', brakes: 'brk0', gadget: 'rdr0', nav: 'nav0' };
 const SHOP_LIST = Object.keys(PARTS).filter(k => PARTS[k].price > 0);
 
 // Career cups. tracks are TRACKS indices.
@@ -2290,7 +2292,7 @@ const fmtMoney = (m) => (m < 0 ? '-$' : '$') + Math.abs(Math.round(m));
 function carStats(save, cond = 'dry') {
   const P = (slot) => PARTS[save.parts[slot]] || PARTS[DEFAULT_PARTS[slot]];
   const su = save.setup.susp, ge = save.setup.gears, wi = save.setup.wing;
-  const eng = P('engine'), tire = P('tires'), nos = P('nitro'), chs = P('chassis'), brk = P('brakes'), gad = P('gadget');
+  const eng = P('engine'), tire = P('tires'), nos = P('nitro'), chs = P('chassis'), brk = P('brakes'), gad = P('gadget'), nav = P('nav');
   return {
     top: eng.top * [1, 1, 0.99][su] * [0.96, 1, 1.04][ge] * [1.02, 1, 0.97][wi],
     acc: eng.acc * chs.acc * [1.18, 1, 0.86][ge],
@@ -2298,7 +2300,7 @@ function carStats(save, cond = 'dry') {
     corner: [0.06, 0, -0.05][su] + [-0.04, 0, 0.07][wi],      // added to the skid limit
     offroad: [1.3, 1, 0.6][su],                                // speed loss multiplier off the road
     bottom: [1, 0.4, 0][su],                                   // scraping on compressions
-    nitro: nos.charges, nitroTime: nos.time, hits: chs.hits, brake: brk.brake, bgrip: brk.bgrip, radar: gad.radar,
+    nitro: nos.charges, nitroTime: nos.time, hits: chs.hits, brake: brk.brake, bgrip: brk.bgrip, radar: gad.radar, nav: nav.nav,
     dirtGrip: tire.dirt || 0.85, dirtDrag: [0.24, 0.09, 0][su],   // dirt: tire grip, speed lost to the bumps by ride height
     look: { ride: su, wing: wi, tire: tire.tread }
   };
@@ -2411,8 +2413,13 @@ function drawGarage() {
   });
   // setup / parts list
   fb.vline(63, 8, 63);
+  // 8 rows show, the list scrolls with the selection; the last strip shows little arrows when there's more
+  const VIS = 9, first = Math.max(0, Math.min(GARAGE_ROWS.length - VIS, g.row - VIS + 2));
+  if (first > 0) drawListArrow(92, 62, -1);                       // (both in the free line under the last row)
+  if (first + VIS < GARAGE_ROWS.length) drawListArrow(100, 62, 1);
   GARAGE_ROWS.forEach((k, i) => {
-    const y = 9 + i * 6, sel = i === g.row, on = sel ? 0 : 1;
+    if (i < first || i >= first + VIS) return;
+    const y = 9 + (i - first) * 6, sel = i === g.row, on = sel ? 0 : 1;
     const label = SETUP[k] ? SETUP[k].label : SLOTS.find(s => s[0] === k)[1];
     const val = SETUP[k] ? SETUP[k].opts[S.setup[k]] : PARTS[S.parts[k]].short;
     if (sel) fb.fillRect(64, y - 1, 64, 7, 1);
@@ -2457,12 +2464,18 @@ function drawShop() {
     fb.drawSmall(2, y, p.name, on);
     fb.drawSmall(WIDTH - 5 - fb.smallWidth(right), y, right, on);
   }
+  // more above / below: a tiny arrow centred in the free line over the first row and under the last
+  // (drawn dark when that row is the highlighted one, so it still shows)
+  if (top > 0) { const on = G.shopRow === top ? 0 : 1; fb.hline(61, 63, 9, on); fb.setPixel(62, 8, on); }
+  const more = top + VIS < SHOP_LIST.length;
+  if (more) fb.hline(61, 63, 50, G.shopRow === top + VIS - 1 ? 0 : 1);   // (its tip is notched into the line below, after that's drawn)
   // scrollbar
   const h = Math.round(41 * VIS / SHOP_LIST.length), sy = 9 + Math.round(41 * top / SHOP_LIST.length);
   fb.vline(WIDTH - 2, 9, 50, 0); fb.ditherRect(WIDTH - 2, 9, 1, 42, 6); fb.fillRect(WIDTH - 2, sy, 2, h, 1);
   // description + action
   const k = SHOP_LIST[G.shopRow], p = PARTS[k], own = S.owned.includes(k);
   fb.hline(0, WIDTH - 1, 51, 1);
+  if (more) fb.setPixel(62, 51, 0);
   fb.drawSmall(2, 53, p.desc);
   let act;
   if (own) act = G.sellArm === G.shopRow ? 'OK AGAIN: SELL ' + fmtMoney(p.price / 2) : 'OK: SELL ' + fmtMoney(p.price / 2);
@@ -2473,7 +2486,7 @@ function drawShop() {
 // ============================================================================
 // GAME - states, physics, rivals, police, HUD, menus
 // ============================================================================
-const APP_VERSION = '0.6.4';
+const APP_VERSION = '0.6.5';
 const LEVELS = [
   { name: 'EASY',   add: 0.0,   ahead: 0.94,  behind: 1.06, nitro: 0, block: 0 },
   { name: 'NORMAL', add: 0.035, ahead: 0.97,  behind: 1.08, nitro: 1, block: 0.25 },
@@ -2862,6 +2875,12 @@ function updateCop(R, dt) {
     if (c.lostT > COP_GIVEUP_T || c.chaseT > COP_PATIENCE) { c.state = 'leave'; c.t = 0; msg(R, 'ESCAPED!', 1.6); chip.sfx('lap'); }
   };
   if (c.state !== 'leave' && c.state !== 'parked') c.chaseT += dt;
+  {   // (v0.6.5) your nitro or slingshot catches it a beat late: for 1.2 s it holds the speed it had and only eases up
+    const boost = p.nitroT > 0 || p.slingT > 0;
+    if (boost && !c.sawBoost) { c.lagT = 1.2; c.lagSp = c.speed; }
+    c.sawBoost = boost;
+    if (c.lagT > 0) c.lagT -= dt;
+  }
   if (c.state === 'chase') {
     target = MAX_SPEED * COP_MAX;
     c.xT = p.x + (p.x > 0 ? -0.6 : 0.6);       // come up on the side
@@ -2871,6 +2890,7 @@ function updateCop(R, dt) {
   } else if (c.state === 'pull') {
     // sit in front at COP_GAP, in your lane; it can't beat its own top speed, so nitro can still cut past it
     target = Math.min(MAX_SPEED * COP_MAX, Math.max(0, p.speed + (COP_GAP - dz) * 2.5)); accel = MAX_SPEED * 1.5;
+    if (c.lagT > 0) { target = Math.min(target, c.lagSp + MAX_SPEED * 0.05); accel = MAX_SPEED / 5; }
     // blocks only while you're right behind it; commit to one side and it holds its lane, so you can go around
     // (v0.6.0: it takes your lane only from well ahead, never while it is beside you)
     if (dz > SEG_LEN * 1.5 && Math.abs(p.x - c.x) < 0.35) c.xT = p.x; else c.xT = c.x;
@@ -3453,6 +3473,24 @@ function updateRace(R, dt) {
     if (d < 45) { R.radarT -= dt; if (R.radarT <= 0) { chip.sfx('radar'); R.radarT = 0.08 + 0.55 * d / 45; R.radarBlink = 0.06; } }
   }
   if (R.radarBlink > 0) R.radarBlink -= dt;
+  // NAV pace notes (v0.6.5): about 2 s ahead (by your speed), the next corner's side and how sharp, until you're in it
+  R.nav = null;
+  if (!R.demo && p.st.nav && !p.finished && !p.wrecked) {
+    const segs = R.T.segs, N = segs.length, i0 = Math.floor(p.z / SEG_LEN);
+    const here = segs[((i0 % N) + N) % N].curve || 0;
+    if (Math.abs(here) < 1.5) {                  // (not while already in a corner)
+      const look = Math.max(30, Math.round(p.speed * 2 / SEG_LEN));
+      for (let k = 1; k <= look; k++) {
+        const c = segs[(i0 + k) % N].curve || 0;
+        if (Math.abs(c) < 1.5) continue;
+        let mx = 0;                              // the corner's peak
+        for (let j = k; j < k + 400; j++) { const v = segs[(i0 + j) % N].curve || 0; if (Math.sign(v) !== Math.sign(c) || Math.abs(v) < 0.05) break; mx = Math.max(mx, Math.abs(v)); }
+        R.nav = { dir: Math.sign(c), lvl: mx >= 4 ? 3 : mx >= 3 ? 2 : 1, z: i0 + k };
+        break;
+      }
+    }
+    if (R.nav && R.navZ !== R.nav.z) { R.navZ = R.nav.z; chip.sfx('radar', R.nav.dir < 0 ? 0.7 : 1.4); }   // one beep per corner, low left, high right
+  }
   // positions
   if (!p.finished) {
     R.pos = 1 + R.cars.filter(c => c.finished || progress(R, c) > progress(R, p)).length;
@@ -3574,6 +3612,12 @@ function startRace() { G.demo = null; G.race = newRace(G.sel, false); chip.stop(
 
 // ---------------- HUD ----------------
 // small text with a black outline, drawn straight over the scene
+function drawChevron(x, y, dir) {              // a 4x5 pace-note chevron: dir -1 '<', 1 '>'
+  for (let r = 0; r < 5; r++) { const d = r < 3 ? r : 4 - r; const px = dir > 0 ? x + d : x + 3 - d; fb.setPixel(px, y + r); fb.setPixel(px + (dir > 0 ? 1 : -1), y + r); }
+}
+function drawListArrow(x, y, dir) {             // a tiny 3x2 arrow (3 px, then 1): dir 1 points down, -1 up
+  fb.hline(x - 1, x + 1, dir > 0 ? y : y + 1, 1); fb.setPixel(x, dir > 0 ? y + 1 : y);
+}
 function outlinedSmall(x, y, text) {
   for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]]) fb.drawSmall(x + ox, y + oy, text, 0);
   fb.drawSmall(x, y, text, 1);
@@ -3639,6 +3683,12 @@ function drawHUD(R) {
       fb.fillRect(WIDTH - 22, 47, 22, 9, 0); fb.drawSmall(WIDTH - 21, 48, sling ? 'SLING' : 'DRAFT');
       if (!sling) fb.fillRect(WIDTH - 21, 54, Math.round(19 * p.draftCharge), 1, 1);
     }
+  }
+  // NAV: the arrows blink under the top HUD, on the corner's side of the centre
+  if (R.nav && (R.frame & 8)) {
+    const n = R.nav.lvl, w = n * 6 + 3, x = R.nav.dir < 0 ? KX - 4 - w : KX + 4;
+    fb.fillRect(x, 17, w, 9, 0); fb.rect(x, 17, w, 9, 1);
+    for (let i = 0; i < n; i++) drawChevron(x + 2 + i * 6, 19, R.nav.dir);
   }
   // radar detector + police meter
   if (R.radarBlink > 0 || (p.st.radar && nextRadar(R) < 45 && (R.frame & 8))) {

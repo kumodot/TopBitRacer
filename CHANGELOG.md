@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.5 (2026-12-01)
+
+- NAV pace notes: a new shop part (NAV slot, $1200). About 2 s before a corner (by your speed) a badge blinks under
+  the top HUD on the corner's side, with 1 to 3 chevrons for how sharp it is, and a beep (low left, high right).
+- Police: your nitro or slingshot catches it a beat late. For 1.2 s it holds the speed it had and only eases up,
+  so a boost while it pulls you over gets you a gap instead of it matching you instantly.
+- Garage: the parts list scrolls (10 rows now); shop and garage show tiny arrows when there's more above or below.
+
 ## 0.6.4 (2026-11-30)
 
 - Shop: Enter, Space and Z (pad A) now buy or sell, X (pad B) goes back. Enter used to leave the shop, so buying only worked with Z. The hint line reads "OK: BUY   X: BACK".
